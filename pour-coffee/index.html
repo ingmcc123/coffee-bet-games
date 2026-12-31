@@ -70,7 +70,7 @@ button{min-height:44px;border:0;border-radius:14px;padding:8px 16px;background:v
   <div class="opt" data-o="mode"><span>진행</span><button data-v="auto">자동 (구경만)</button><button data-v="hand">직접 따르기</button></div>
   <div class="opt" data-o="stake"><span>내기</span><button>커피</button><button>아이스크림</button><button>간식</button></div>
   <div class="opt" data-o="lose"><span>걸릴 사람</span><button data-v="1">1명 독박</button><button data-v="2">2명 반반</button></div>
-  <div class="opt" data-o="ev"><span>이벤트</span><button data-v="1">켜기</button><button data-v="0">끄기</button></div>
+  <div class="opt" data-o="ev"><span>반전</span><button data-v="1">켜기</button><button data-v="0">끄기</button></div>
   <button class="go" id="start">시작하기</button>
 </section>
 
@@ -214,7 +214,8 @@ function lose(){
 function result(){
  const g=S.g,two=g.losers.length>1,s=S.opt.stake,f=[];view('res');
  $('rl').textContent=two?'오늘의 물주 두 분':'오늘의 물주';$('rn').textContent=g.losers.join(', ');$('rs').textContent=two?s+' 반반씩 쏜다!':s+' 쏜다!';
- if(g.close)f.push(['아슬왕',`${g.close[0]}, 한계까지 ${Math.max(.1,g.close[1]).toFixed(1)}% 남기고 살았어요`]);
+ if(g.tw)f.push(['반전',g.tw]);
+ if(g.close&&g.close[1]<8)f.push(['아슬왕',`${g.close[0]}, 한계까지 ${Math.max(.1,g.close[1]).toFixed(1)}% 남기고 살았어요`]);
  if(g.calm)f.push(['천하태평',`${g.calm[0]}, 컵이 ${Math.round(Math.min(100,g.calm[1]))}%만 찬 채로 끝났어요`]);
  if(g.best[0])f.push(['배짱왕',`${g.best[0]}, 한 번에 컵의 ${Math.round(g.best[1])}%를 따랐어요`]);
  const low=Object.entries(g.total).filter(x=>!g.losers.includes(x[0])).sort((a,b)=>a[1]-b[1])[0];
@@ -284,12 +285,15 @@ function scene(t,dt){
 
 /* 자동 모드: 각자 컵 하나, 주전자가 알아서 따른다. direct()는 "몇 초 뒤 다음"을 yield하는 진행자 */
 let dir=null,wt=0,ki=-1,apour=0,rain=0,kx=0,ky=0,snap=1;
+let dark=0,dk=0,rew=0,zm=1,zx=0,zy=0;const bag={};
+const draw1=(k,all,ok=all)=>{let b=bag[k]||[];if(!b.some(x=>ok.includes(x)))b=shuf(all);const i=b.findIndex(x=>ok.includes(x)),v=b.splice(i,1)[0];bag[k]=b;return v};
+const talk=(o,w)=>{if(o){o.w=w;o.wt=1.5}};
 const pick=a=>a[R()*a.length|0];
 const ann=(a,b='')=>{$('al').textContent=a;$('as').textContent=b;const x=$('auto');x.classList.remove('pop');void x.offsetWidth;x.classList.add('pop')};
 function newAuto(){
  S.demo=0;save();
  const g=S.g={auto:1,losers:[],pass:{},total:{},best:[null,0],cups:S.names.map(name=>({name,lv:0,to:0,sp:30,lim:100.6+R()*10,fin:0,out:0}))};
- ph='auto';spill=-1;parts=[];ki=-1;apour=rain=0;snap=1;wt=0;view('auto');dir=direct(g);
+ ph='auto';spill=-1;parts=[];ki=-1;apour=rain=dark=dk=rew=0;zm=1;snap=1;wt=0;view('auto');dir=direct(g);
 }
 function* pourTo(C,o,am,hov,dur,cap){ki=C.indexOf(o);yield hov;apour=1;const to=Math.max(o.lv,Math.min(cap,o.lv+am));o.sp=Math.max(1,(to-o.lv)/dur);o.to=to;yield dur;apour=0;yield .06}
 function* direct(g){
@@ -302,28 +306,58 @@ function* direct(g){
   ['소나기!',()=>{rain=1;for(const o of C){o.to=Math.min(95,o.lv+4+R()*24);o.sp=30}return '모두 더 받으세요'}]]);
  for(let k=0;k<2;k++){
   ann(k?'점점 차오른다':'주전자 출발!','제일 위험한 사람은 '+by()[0].name);
-  for(const o of shuf(C).slice(0,Math.min(n,Math.max(3,Math.min(7,Math.round(n*.5)))))){yield* pourTo(C,o,9+R()*20,.2,.3,95);if(o.lv>84){ann(o.name+' 위험!','거의 다 찼어요');tone(420,300,.12,'square',.06)}}
+  for(const o of shuf(C).slice(0,Math.min(n,Math.max(3,Math.min(5,Math.round(n*.4)))))){yield* pourTo(C,o,9+R()*20,.2,.3,95);if(o.lv>84){ann(o.name+' 위험!','거의 다 찼어요');tone(420,300,.12,'square',.06)}}
   if(ev){const e=E[k];ki=-1;tone(500,1100,.16,'triangle',.2);tone(700,1500,.2,'triangle',.2,.13);const w=e[1]();ann(e[0],w);yield 1.25;rain=0}
  }
- // 결승
- const F=by().slice(0,nf);ki=-1;for(const o of F){o.fin=1;o.to=Math.max(o.lv,92+R()*7);o.sp=22}
- for(const o of C)if(!o.fin)o.to=o.lv;
+ // 결승: 반전은 판마다 반드시 들어간다. 주머니에서 뽑아서 같은 반전이 연달아 나오지 않는다
+ const F=by().slice(0,nf);ki=-1;for(const o of F){o.fin=1;o.to=Math.max(Math.min(o.lv,97),91+R()*6);o.sp=22}
  g.stage=1;tone(180,90,.5,'sawtooth',.15);buzz([60,60,120]);
- ann(nf<n?'결승!':'이제부터 진짜!',nf<n?F.map(o=>o.name).join(', ')+' 빼고 모두 탈출':'이제 언제 넘칠지 몰라요');yield 1.9;
- let done=0,sw=ev&&nf<n&&R()<.55?1+(R()*2|0):-1;
- while(g.losers.length<lose){
-  const L=C.filter(o=>o.fin&&!o.out);
-  if(done===sw){sw=-1;const f=pick(L),x=pick(C.filter(o=>!o.fin));ki=-1;yield .3;f.fin=0;x.fin=1;x.to=Math.min(100,f.lv);x.sp=70;f.to=60;f.sp=70;tone(900,200,.4,'square',.1);buzz(90);ann('바꿔치기!',`${f.name} 탈출, ${x.name} 끌려왔어요`);yield 1.7;continue}
-  for(let k=R()*4|0;k>0;k--){ki=C.indexOf(pick(L.filter(o=>C[ki]!==o)));if(k%2)ann('누구한테 갈까','');tone(330,300,.05,'square',.05);yield .22+R()*.3}
-  const o=pick(L);ki=C.indexOf(o);ann(o.name+'?',o.lv>100?'이미 볼록한데…':'');yield .45+R()*.8;
-  if(R()<.16){ann('안 따르고 간다!',o.name+' 휴');yield .7;continue}
-  done++;apour=1;o.to=o.lv+2+R()*4.6;o.sp=6.5;while(o.lv<o.to-.01)yield .03;apour=0;
-  if(o.lv>100)yield .45;
-  if(o.lv>o.lim){
-   o.out=1;o.t=0;g.losers.push(o.name);boom();shake=calm?0:1;for(let i=0;i<70;i++)parts.push({x:0,y:0,vx:(R()-.5)*560,vy:-160-R()*430,r:3+R()*8,o:C.indexOf(o)});
-   ki=-1;ann('넘쳤다!',o.name+' 당첨');yield 1.9;if(g.losers.length<lose){ann('한 명 더!','아직 안 끝났어요');yield 1.2}
-  }else{tone(520,780,.1,'triangle',.18);tone(780,1170,.14,'triangle',.18,.09);ann('버텼다!',o.name+(o.lv>100?' 볼록한 채로 생존':' 아직 여유 있어요'));yield .55}
+ ann(nf<n?'결승!':'이제부터 진짜!',nf<n?F.map(o=>o.name).join(', ')+' 빼고 탈출… 일단은':'이제 언제 넘칠지 몰라요');
+ for(const o of C)if(!o.fin&&R()<.5)talk(o,pick(['커피 잘 마실게','살았다','휴~','난 아메리카노']));
+ yield 1.7;
+ const live=()=>C.filter(o=>o.fin&&!o.out),safe=()=>C.filter(o=>!o.fin&&!o.out),need=()=>lose-g.losers.length;
+ let end=ev?draw1('end',['none','none','tag','splash','rewind','tag','splash']):'none',left=ev?(end==='none'?2:1):0,it=0;
+ const T={
+  *swap(){const f=pick(live()),x=pick(safe());f.fin=0;x.fin=1;x.to=Math.min(100,f.lv);f.to=60;x.sp=f.sp=70;tone(900,200,.4,'square',.1);ann('바꿔치기!',`${f.name} 탈출, ${x.name} 끌려왔어요`);talk(x,'나 왜?!');yield 1.7},
+  *dive(){const x=pick(safe());ann('어라…?','주전자가 어디 가지');ki=C.indexOf(x);yield 1;talk(x,'오지 마!');yield .5;apour=1;x.to=97+R()*3;x.sp=75;yield .75;apour=0;ki=-1;x.fin=1;ann('방심했지?',x.name+' 결승 합류');yield 1.5},
+  *dark(){ann('정전!','…쪼르륵?');dark=1;tone(400,40,.5,'sawtooth',.15);yield .9;const L=live(),v=shuf(L.map(o=>o.lv));apour=1;L.forEach((o,i)=>{o.to=Math.min(o.lim-.4,v[i]+1+R()*4);o.sp=60});yield 1;apour=0;yield .4;dark=0;tone(600,900,.1,'square',.1);ann('불 켜졌다!','누구 컵에 따랐을까요');yield 1.3},
+  *burp(){const o=pick(live());g.foc=C.indexOf(o);ann(o.name+' 부푼다!','어어어…');o.to=Math.max(o.lv,o.lim-.3);o.sp=11;while(o.lv<o.to-.01)yield .03;shake=calm?0:.4;yield .7;tone(130,48,.55,'sawtooth',.35);buzz(200);o.to=64+R()*12;o.sp=110;ann('꺼억~',o.name+' 트림하고 살아났어요');talk(o,'실례!');yield 1.4;g.foc=-1},
+  *shot(){const o=pick(live());ann('원샷!',o.name+' 다 마셔버렸어요');for(let i=0;i<4;i++)tone(240+i*50,180,.08,'sine',.25,i*.16);o.to=8;o.sp=130;yield 1;o.fin=0;talk(o,'캬~');ann(o.name+' 탈출!','이제 한 명 줄었어요');yield 1.2}};
+ const twist=function*(){const ok=Object.keys(T).filter(k=>k==='swap'||k==='dive'?safe().length:k==='shot'?live().length-1>need():1);left--;ki=-1;g.foc=-1;yield .2;yield* T[draw1('mid',Object.keys(T),ok)]()};
+ const burstCup=o=>{o.out=1;o.t=0;boom();shake=calm?0:1;const i=C.indexOf(o);for(let k=0;k<70;k++)parts.push({x:0,y:0,vx:(R()-.5)*560,vy:-160-R()*430,r:3+R()*8,o:i});ki=-1;g.foc=i};
+ const unburst=(o,v)=>{o.out=0;o.to=v;o.sp=120};
+ // 넘친 뒤의 마지막 반전. 진짜 걸린 컵을 돌려주고, 되감기면 null
+ const ending=function*(o){
+  ann('넘쳤다!',o.name+' 당첨… 이대로 끝?');for(const x of C)if(x!==o&&!x.out&&R()<.4)talk(x,pick(['잘 마실게~','나이스!','휴…']));yield 1.7;
+  const e=need()===1&&ev?(left>0&&end==='none'?'tag':end):'none';if(need()===1)end='none';
+  const who=o.name;
+  if(e==='tag'){
+   const y=pick(live().length?live():safe());y.fin=1;g.foc=-1;ann('잠깐!','이름표가 이상한데…');yield 1.2;
+   for(let k=0;k<9;k++){[o.name,y.name]=[y.name,o.name];tone(500+k*50,500,.05,'square',.07);yield .08+k*.022}
+   g.foc=C.indexOf(o);tone(200,60,.5,'sawtooth',.25);buzz([60,40,250]);ann('이름표가 바뀌었다!',`${who} 아니고 ${o.name}!`);g.tw=`${who} 당첨인 줄 알았는데 이름표가 바뀌었어요`;yield 1.6;return o}
+  if(e==='splash'){
+   const x=pick(C.filter(c=>c!==o&&!c.out));g.foc=-1;ann('튀었다!','커피가 날아가는데…');x.fin=1;yield .9;
+   g.foc=C.indexOf(x);x.to=Math.max(x.lv,99);x.sp=55;apour=0;ann(x.name+' 컵으로?!','마지막에 넘친 사람이 사는 거예요');talk(x,'안 돼!');yield 1.3;
+   const hit=R()<.72;x.to=hit?x.lim+.5:x.lim-.3;x.sp=7;while(x.lv<x.to-.01)yield .03;yield .7;
+   if(hit){unburst(o,55);burstCup(x);ann('여기도 넘쳤다!',`${o.name} 구사일생, ${x.name} 당첨`);g.tw=`${o.name}한테서 튄 커피에 ${x.name} 컵이 넘쳤어요`;yield 1.9;return x}
+   g.foc=C.indexOf(o);ann('안 넘쳤다!',`그대로 ${o.name} 당첨`);talk(x,'십년감수');g.tw=`${x.name}한테 튀었지만 아슬아슬하게 버텼어요`;yield 1.6;return o}
+  if(e==='rewind'){
+   g.foc=-1;rew=1;ann('되감기!','방금 그거 무효');for(let k=0;k<7;k++)tone(1200-k*90,1500-k*90,.07,'square',.06,k*.09);unburst(o,86+R()*8);yield 1.3;rew=0;for(const x of live())if(x!==o){x.to=Math.min(x.lv,99);x.sp=40}
+   ann('다시!',who+' 한 번 살았어요');talk(o,'오예!');g.tw=`${who} 넘쳤는데 시간을 되감아서 다시 했어요`;yield 1.2;return null}
+  return o};
+ while(need()>0){
+  if(left>0&&(it===1||it===3)){it++;yield* twist();continue}
+  const L=live();it++;g.foc=-1;
+  for(let k=R()*4|0;k>0;k--){ki=C.indexOf(pick(L.filter(o=>L.length<2||C[ki]!==o)));if(k%2)ann(pick(['누구한테 갈까','어디 보자','이쪽? 저쪽?']));tone(330,300,.05,'square',.05);yield .2+R()*.25}
+  const o=pick(L);ki=C.indexOf(o);ann(o.name+'?',o.lv>100?'이미 볼록한데…':'');talk(pick(L.filter(x=>x!==o))||o,pick(['쟤 줘!','난 아니야','제발','꽉 찼어요','다이어트 중']));yield .4+R()*.7;
+  if(R()<.14){ann('안 따르고 간다!',o.name+' 휴');yield .6;continue}
+  if(o.lv>97)g.foc=ki;
+  apour=1;o.to=o.lv+2.4+R()*4.6;if(left>0&&it===1)o.to=Math.max(o.lv,Math.min(o.to,100.4));o.sp=7;while(o.lv<o.to-.01)yield .03;apour=0;
+  if(o.lv>100)yield .55;
+  if(o.lv>o.lim){burstCup(o);const x=yield* ending(o);if(x){g.losers.push(x.name);if(need()>0){g.foc=-1;ann('한 명 더!','아직 안 끝났어요');yield 1.2}else{ann(x.name+' 확정!','이번엔 진짜예요');tone(392,392,.14,'triangle',.25);tone(523,523,.14,'triangle',.25,.15);tone(784,784,.4,'triangle',.25,.3);yield 1.3}}}
+  else{tone(520,780,.1,'triangle',.18);tone(780,1170,.14,'triangle',.18,.09);ann('버텼다!',o.name+(o.lv>100?' 볼록한 채로 생존':' 아직 여유 있어요'));yield .5}
  }
+ g.foc=-1;
  const L=C.filter(o=>o.fin&&!o.out).sort((a,b)=>a.lim-a.lv-b.lim+b.lv)[0];if(L)g.close=[L.name,L.lim-L.lv];
  const q=by().filter(o=>!o.out&&o!==L).pop();if(q)g.calm=[q.name,q.lv];
  for(const m of S.names){const x=S.rec[m]=S.rec[m]||{p:0,l:0};x.p++;if(g.losers.includes(m))x.l++}
@@ -333,8 +367,10 @@ function place(C,x,y,w,h,mx){const n=C.length;let b=0,B=1;for(let k=1;k<=n;k++){
  C.forEach((o,i)=>{const j=i/B|0,m=j===rows-1?n-j*B:B,gx=Math.min(w/m,b*1.35);o.tx=x+w/2+(i%B-(m-1)/2)*gx;o.ty=y0+gy*(j+1);o.ts=b})}
 function ascene(t,dt){
  const g=S.g,C=g.cups,res=S.view==='res';c.save();c.clearRect(0,0,W,H);if(shake>0){c.translate((R()-.5)*18*shake,(R()-.5)*18*shake);shake-=dt*1.6}
+ const fo=!res&&g.foc>=0?C[g.foc]:null;zm+=((fo&&!calm?1.32:1)-zm)*Math.min(1,dt*5);if(fo){zx=fo.x;zy=fo.y}
+ if(zm>1.003){c.translate(zx,zy);c.scale(zm,zm);c.translate(-zx,-zy)}
  el(W/2,H*.6,Math.min(W,H)*.5,Math.min(W,H)*.5,'#ffd659');
- if(g.stage||res){c.fillStyle='#f0a400';c.fillRect(-20,H-34,W+40,60)}
+ if(g.stage||res){c.fillStyle='#f0a400';c.fillRect(-W,H-34,W*3,60)}
  if(res)place(C.filter(o=>o.out),0,18,W,H-22,190);
  else if(g.stage){const s=C.filter(o=>!o.fin);if(s.length)place(s,12,58,W-24,H*.27,84);place(C.filter(o=>o.fin),8,H*.42,W-16,H*.57,210)}
  else place(C,10,60,W-20,H-66,170);
@@ -364,7 +400,12 @@ function ascene(t,dt){
  if(ki>=0&&!res){const o=C[ki],fs=Math.max(12,Math.min(22,o.s*.2)),top=o.y-fs*1.45-o.s*.62,X=o.x,Y=Math.max(30,top-o.s*.26);if(!ky)kx=X,ky=Y;kx+=(X-kx)*Math.min(1,dt*13);ky+=(Y-ky)*Math.min(1,dt*13);tilt+=(apour-tilt)*Math.min(1,dt*14);
   if(apour){c.beginPath();c.moveTo(kx,ky);c.lineTo(kx,o.y-fs*1.45-o.s*.62*Math.min(1,o.lv/100)-(o.lv>100?o.s*.05:0));c.lineWidth=Math.max(3,o.s*(g.stage?.035:.06));c.strokeStyle=COF;c.stroke()}
   const K=Math.max(.3,o.s*.0046);kett(kx,ky,K,tilt,X+150*K>W-4)}
+ for(const o of C)if(o.wt>0&&!res&&!dark){o.wt-=dt;const f=13;c.font=`700 ${f}px "Noto Sans KR",sans-serif`;c.textAlign='center';const w=c.measureText(o.w).width+16,x=Math.max(w/2+4,Math.min(W-w/2-4,o.x)),y=Math.max(18,o.y-o.s*.98);
+  c.fillStyle='#fff';c.strokeStyle=INK;c.lineWidth=2.5;c.beginPath();c.moveTo(o.x-5,y+10);c.lineTo(o.x,y+19);c.lineTo(o.x+5,y+10);c.stroke();c.beginPath();c.roundRect(x-w/2,y-13,w,24,9);c.fill();c.stroke();c.beginPath();c.moveTo(o.x-4,y+9);c.lineTo(o.x,y+17);c.lineTo(o.x+4,y+9);c.fill();c.fillStyle=INK;c.fillText(o.w,x,y+4)}
+ dk+=(dark-dk)*Math.min(1,dt*(dark?30:14));
+ if(dk>.02){c.globalAlpha=dk;c.fillStyle='#1c0904';c.fillRect(-W,-H,W*3,H*3);for(const o of C)if(!o.out&&(t*1.7+o.x)%2>.12){const e=o.s*.07,fy=o.y-Math.max(12,Math.min(22,o.s*.2))*1.45-o.s*.28,lk=Math.sin(t*5+o.y)*e*.4;for(const d of[-1,1]){el(o.x+d*o.s*.12,fy,e,e*1.25,'#fff');el(o.x+d*o.s*.12+lk,fy,e*.5,e*.5,'#1c0904')}}c.globalAlpha=1}
  c.restore();
+ if(rew){c.fillStyle='#34130a66';for(let y=(t*300)%22-22;y<H;y+=22)c.fillRect(0,y,W,5);c.fillStyle='#fff';c.strokeStyle=INK;c.lineWidth=8;c.lineJoin='round';const z=Math.min(W,H)*.13;for(const d of[-1,1]){const x=W/2+d*z*.95-z*.9;c.beginPath();c.moveTo(x,H/2);c.lineTo(x+z*1.7,H/2-z);c.lineTo(x+z*1.7,H/2+z);c.closePath();c.stroke();c.fill()}}
 }
 
 /* 진행 */
@@ -419,7 +460,7 @@ function recs(){
 }
 $('add').onsubmit=e=>{e.preventDefault();const q=$('nm').value.trim();if(!q)return;if(S.demo)S.names=[];if(/^\d+$/.test(q))S.names=Array.from({length:Math.min(30,Math.max(2,+q))},(_,i)=>i+1+'번');else for(let n of q.split(/[,，\n]/)){n=n.trim().slice(0,10);if(n&&!S.names.includes(n)&&S.names.length<30)S.names.push(n)}S.demo=0;$('nm').value='';save();setup()};
 $('start').onclick=()=>{audio();go()};$('again').onclick=()=>{audio();go()};
-$('edit').onclick=()=>{S.g=null;dir=null;apour=rain=0;ph='idle';view('setup');setup()};
+$('edit').onclick=()=>{S.g=null;dir=null;apour=rain=dark=rew=0;ph='idle';view('setup');setup()};
 $('bRec').onclick=$('rec2').onclick=recs;$('cls').onclick=()=>$('dlg').close();
 $('wipe').onclick=()=>{if($('wipe').textContent!=='한 번 더 누르면 삭제')return void($('wipe').textContent='한 번 더 누르면 삭제');S.rec={};save();recs()};
 $('bSnd').onclick=()=>{S.snd=S.snd?0:1;audio();snd();save()};
