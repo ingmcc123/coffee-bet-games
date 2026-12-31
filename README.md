@@ -38,7 +38,7 @@ Open `index.html` in either folder with a web browser. There is nothing to insta
 | 6 | 16 animals in a forest park | Animals instead of work clothes |
 | 7 | Grandma horror tag | You never know when or where she appears |
 
-The commit history starts at step 3. The code for steps 1 and 2 was not kept.
+Every version except step 2 is playable in [`versions/`](versions/). Step 1 is a reconstruction.
 
 ---
 
@@ -74,4 +74,4 @@ The commit history starts at step 3. The code for steps 1 and 2 was not kept.
 | 6 | 동물 16종과 숲속 공원 | 작업복 대신 다양한 동물로 |
 | 7 | 할머니 공포 술래잡기 | 언제 어디서 튀어나올지 모르는 전개 |
 
-커밋 기록은 3단계부터 있습니다. 1, 2단계의 코드는 남아 있지 않습니다.
+2단계를 뺀 모든 버전을 [`versions/`](versions/)에서 해볼 수 있습니다. 1단계는 다시 만든 재현본입니다.
